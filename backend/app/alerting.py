@@ -1,28 +1,34 @@
 """Alert engine for the LLM Observability Platform.
 
-Checks incoming spans against three rules:
+Checks incoming spans against three rules (defaults shown):
   1. high_cost_session — session total cost exceeds $0.50
-  2. error_spike — error rate in last 5 minutes exceeds 10%
-  3. high_latency — single span latency exceeds 5000ms
+  2. error_spike — more than 10% of at least 5 calls failed in the last 5 minutes
+  3. high_latency — a model call took more than 5000ms
+
+A rule does not fire again while its previous alert is unresolved.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+import os
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import CostAlert, TraceSpan
+from app.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Threshold constants
 # ---------------------------------------------------------------------------
-HIGH_COST_SESSION_THRESHOLD = 0.50  # USD
-ERROR_SPIKE_THRESHOLD = 0.10  # 10%
+HIGH_COST_SESSION_THRESHOLD = float(os.getenv("LLMOBS_ALERT_SESSION_COST_USD") or 0.50)
+ERROR_SPIKE_THRESHOLD = float(os.getenv("LLMOBS_ALERT_ERROR_RATE") or 0.10)
 ERROR_SPIKE_WINDOW_MINUTES = 5
-HIGH_LATENCY_THRESHOLD_MS = 5000
+# Below this many calls, one failure would look like a spike.
+ERROR_SPIKE_MIN_CALLS = int(os.getenv("LLMOBS_ALERT_MIN_CALLS") or 5)
+HIGH_LATENCY_THRESHOLD_MS = int(os.getenv("LLMOBS_ALERT_LATENCY_MS") or 5000)
 
 
 async def get_session_cost(db: AsyncSession, session_id: str) -> float:
@@ -38,26 +44,20 @@ async def get_session_cost(db: AsyncSession, session_id: str) -> float:
 async def get_recent_error_rate(db: AsyncSession, minutes: int = 5) -> float:
     """Return the error rate (0.0–1.0) over the last *minutes* minutes.
 
-    Error rate = spans_with_error / total_spans.  Returns 0.0 when there
-    are no recent spans.
+    Error rate = failed model calls / model calls.  Returns 0.0 when there are
+    fewer than ``ERROR_SPIKE_MIN_CALLS`` of them.
     """
-    cutoff = datetime.utcnow() - timedelta(minutes=minutes)
+    cutoff = utcnow() - timedelta(minutes=minutes)
 
-    total_result = await db.execute(
-        select(func.count(TraceSpan.id)).where(TraceSpan.created_at >= cutoff)
-    )
-    total = total_result.scalar_one()
-
-    if total == 0:
-        return 0.0
-
-    error_result = await db.execute(
-        select(func.count(TraceSpan.id)).where(
-            TraceSpan.created_at >= cutoff,
-            TraceSpan.error.isnot(None),
+    result = await db.execute(
+        select(func.count(TraceSpan.id), func.count(TraceSpan.error)).where(
+            TraceSpan.created_at >= cutoff, TraceSpan.kind == "llm"
         )
     )
-    errors = error_result.scalar_one()
+    total, errors = result.one()
+
+    if total < ERROR_SPIKE_MIN_CALLS:
+        return 0.0
     return errors / total
 
 
@@ -124,7 +124,11 @@ async def check_alerts(db: AsyncSession, span: TraceSpan) -> list[CostAlert]:
             logger.warning("Alert fired: error_spike (%.1f%%)", error_rate * 100)
 
     # ---- Rule 3: High latency ---------------------------------------------
-    if span.latency_ms > HIGH_LATENCY_THRESHOLD_MS:
+    if (
+        span.kind != "span"
+        and span.latency_ms > HIGH_LATENCY_THRESHOLD_MS
+        and not await _already_fired(db, "high_latency", None, span.model)
+    ):
         alert = CostAlert(
             alert_type="high_latency",
             threshold_value=float(HIGH_LATENCY_THRESHOLD_MS),
@@ -132,7 +136,7 @@ async def check_alerts(db: AsyncSession, span: TraceSpan) -> list[CostAlert]:
             model=span.model,
             session_id=span.session_id,
             message=(
-                f"Span {span.span_id} ({span.model}) took {span.latency_ms}ms "
+                f"Span {span.span_id[:8]} ({span.model}) took {span.latency_ms}ms "
                 f"(threshold: {HIGH_LATENCY_THRESHOLD_MS}ms)."
             ),
         )

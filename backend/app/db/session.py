@@ -20,6 +20,8 @@ engine = create_async_engine(
     pool_size=20,
     max_overflow=10,
     pool_pre_ping=True,
+    # server_default=now() fills naive columns, which are read as UTC.
+    connect_args={"server_settings": {"timezone": "UTC"}},
 )
 
 async_session = async_sessionmaker(

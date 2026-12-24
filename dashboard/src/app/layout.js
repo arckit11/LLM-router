@@ -1,5 +1,6 @@
 import './globals.css';
 import Sidebar from '@/components/Sidebar';
+import StatusBanner from '@/components/StatusBanner';
 
 export const metadata = {
   title: 'LLM Observatory',
@@ -17,6 +18,7 @@ export default function RootLayout({ children }) {
         <div className="app-layout">
           <Sidebar />
           <main className="main-content">
+            <StatusBanner />
             {children}
           </main>
         </div>

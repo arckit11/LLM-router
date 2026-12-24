@@ -91,11 +91,11 @@ export default function AlertsPage() {
         <h4 style={{ marginBottom: '8px', color: 'var(--text-primary)', fontSize: '14px' }}>🔔 How Alerts Work</h4>
         <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: '1.7', margin: 0 }}>
           Alerts fire <strong>automatically</strong> when your SDK-instrumented calls trigger threshold violations.
-          Three built-in rules are active:
+          Three built-in rules are active (thresholds shown are the defaults):
           <br />
           <span style={{ color: 'var(--amber)' }}>• High Cost Session</span> — fires when a session&apos;s cumulative cost exceeds <code>$0.50</code>
           <br />
-          <span style={{ color: 'var(--rose)' }}>• Error Spike</span> — fires when error rate exceeds <code>10%</code> in the last 5 minutes
+          <span style={{ color: 'var(--rose)' }}>• Error Spike</span> — fires when more than <code>10%</code> of at least 5 calls fail within 5 minutes
           <br />
           <span style={{ color: 'var(--violet)' }}>• High Latency</span> — fires when a single LLM call exceeds <code>5000ms</code>
         </p>
@@ -109,7 +109,7 @@ export default function AlertsPage() {
             Refresh
           </button>
         </div>
-        <table className="data-table">
+        <table className="data-table data-table-wrap">
           <thead>
             <tr>
               <th>Fired Time</th>

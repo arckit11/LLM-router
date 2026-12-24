@@ -1,8 +1,31 @@
-// API client for LLM Observatory with automatic demo data fallback for public deployment previews
+// API client for LLM Observatory.
+//
+// Demo data is used only when no backend URL was configured at build time (a
+// preview deployment) and none answers. It is always labelled on screen. With
+// NEXT_PUBLIC_API_URL set, failures show as failures.
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+import {
+  reportHttpError,
+  reportSuccess,
+  reportUnauthorized,
+  reportUnreachable,
+} from '@/lib/status';
 
-// Mock data generator for recruiters when the backend is offline (e.g., Vercel preview)
+const CONFIGURED_URL = process.env.NEXT_PUBLIC_API_URL;
+export const API_URL = CONFIGURED_URL || 'http://localhost:8000';
+const DEMO_ALLOWED = !CONFIGURED_URL;
+const KEY_STORAGE = 'llmobs_api_key';
+
+export function setApiKey(key) {
+  window.localStorage.setItem(KEY_STORAGE, key.trim());
+}
+
+const hourly = (field, values) =>
+  values.map((value, index) => ({
+    hour: new Date(Date.now() - (values.length - 1 - index) * 3600 * 1000).toISOString(),
+    [field]: value,
+  }));
+
 const MOCK_DATA = {
   overview: {
     total_spans: 1420,
@@ -17,16 +40,7 @@ const MOCK_DATA = {
       { model: 'claude-3-5-sonnet', call_count: 310, total_cost: 0.85 },
       { model: 'gemini-1.5-flash', call_count: 110, total_cost: 0.052 }
     ],
-    cost_trend: [
-      { hour: '09:00 AM', cost_usd: 0.12 },
-      { hour: '10:00 AM', cost_usd: 0.28 },
-      { hour: '11:00 AM', cost_usd: 0.42 },
-      { hour: '12:00 PM', cost_usd: 0.15 },
-      { hour: '01:00 PM', cost_usd: 0.32 },
-      { hour: '02:00 PM', cost_usd: 0.28 },
-      { hour: '03:00 PM', cost_usd: 0.54 },
-      { hour: '04:00 PM', cost_usd: 0.72 }
-    ],
+    cost_trend: hourly('cost_usd', [0.12, 0.28, 0.42, 0.15, 0.32, 0.28, 0.54, 0.72]),
     recent_traces: [
       { trace_id: 'tr-recruiter-demo-1', name: 'response-generator', model: 'gpt-4o', latency_ms: 850, cost_usd: 0.0035, error: null, created_at: new Date().toISOString() },
       { trace_id: 'tr-recruiter-demo-1', name: 'product-matcher', model: 'gpt-4o-mini', latency_ms: 220, cost_usd: 0.00012, error: null, created_at: new Date(Date.now() - 2000).toISOString() },
@@ -127,60 +141,65 @@ const MOCK_DATA = {
     { model: 'gpt-4o-mini', total_cost: 0.12, call_count: 480, avg_cost_per_call: 0.00025, total_tokens: 880400 },
     { model: 'gemini-1.5-flash', total_cost: 0.052, call_count: 110, avg_cost_per_call: 0.00047, total_tokens: 144500 }
   ],
-  costTimeseries: [
-    { hour: '2026-07-08T09:00:00Z', cost_usd: 0.12 },
-    { hour: '2026-07-08T10:00:00Z', cost_usd: 0.28 },
-    { hour: '2026-07-08T11:00:00Z', cost_usd: 0.42 },
-    { hour: '2026-07-08T12:00:00Z', cost_usd: 0.15 },
-    { hour: '2026-07-08T01:00:00Z', cost_usd: 0.32 },
-    { hour: '2026-07-08T02:00:00Z', cost_usd: 0.28 },
-    { hour: '2026-07-08T03:00:00Z', cost_usd: 0.54 },
-    { hour: '2026-07-08T04:00:00Z', cost_usd: 0.72 }
-  ],
+  costTimeseries: hourly('cost_usd', [0.12, 0.28, 0.42, 0.15, 0.32, 0.28, 0.54, 0.72]),
   latencyPercentiles: [
     { model: 'gpt-4o-mini', p50: 220, p95: 580, p99: 950 },
     { model: 'gpt-4o', p50: 850, p95: 1950, p99: 3100 },
     { model: 'claude-3-5-sonnet', p50: 410, p95: 1150, p99: 1800 },
     { model: 'gemini-1.5-flash', p50: 180, p95: 380, p99: 620 }
   ],
-  latencyTimeseries: [
-    { hour: '2026-07-08T09:00:00Z', latency_ms: 320 },
-    { hour: '2026-07-08T10:00:00Z', latency_ms: 450 },
-    { hour: '2026-07-08T11:00:00Z', latency_ms: 620 },
-    { hour: '2026-07-08T12:00:00Z', latency_ms: 250 },
-    { hour: '2026-07-08T01:00:00Z', latency_ms: 540 },
-    { hour: '2026-07-08T02:00:00Z', latency_ms: 380 },
-    { hour: '2026-07-08T03:00:00Z', latency_ms: 850 },
-    { hour: '2026-07-08T04:00:00Z', latency_ms: 710 }
-  ],
+  latencyTimeseries: hourly('latency_ms', [320, 450, 620, 250, 540, 380, 850, 710]),
+  latencyOverall: { p50: 390, p95: 1280, p99: 2400, sample_count: 1420 },
+  scores: [],
   alerts: [
     { id: 1, alert_type: 'high_latency', threshold_value: 5000, current_value: 5200, session_id: 'user-slow-demo', model: 'gpt-4o', message: 'Span 516a39f5 (gpt-4o) took 5200ms (threshold: 5000ms).', fired_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(), resolved: false },
     { id: 2, alert_type: 'error_spike', threshold_value: 0.10, current_value: 0.15, session_id: null, model: null, message: 'Error rate is 15.0% over the last 5 minutes (threshold: 10%).', fired_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(), resolved: false }
   ]
 };
 
+class BackendOffline extends Error {}
+
 async function fetchJson(endpoint, options = {}) {
-  const url = `${API_URL}${endpoint}`;
+  const path = endpoint.split('?')[0];
+  const key = window.localStorage.getItem(KEY_STORAGE);
+  let res;
   try {
-    const res = await fetch(url, {
+    res = await fetch(`${API_URL}${endpoint}`, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...(key ? { 'X-API-Key': key } : {}),
         ...options.headers,
       },
     });
-    if (!res.ok) {
-      throw new Error(`API Error: ${res.status} ${res.statusText}`);
-    }
-    return await res.json();
   } catch (error) {
-    console.error(`Failed to fetch from endpoint: ${endpoint}. Falling back to demo preview data.`);
-    throw error;
+    reportUnreachable(DEMO_ALLOWED);
+    throw DEMO_ALLOWED ? new BackendOffline() : error;
   }
+  if (res.status === 401) {
+    reportUnauthorized();
+    throw new Error('API key required');
+  }
+  if (!res.ok) {
+    reportHttpError(path, `${res.status} from ${path}`);
+    throw new Error(`API Error: ${res.status} ${res.statusText}`);
+  }
+  reportSuccess(path);
+  return res.json();
+}
+
+// Fetch, standing in demo data only when there is no backend at all.
+function fetchOrDemo(endpoint, demo, options) {
+  return fetchJson(endpoint, options).catch((error) => {
+    if (error instanceof BackendOffline) {
+      return typeof demo === 'function' ? demo() : demo;
+    }
+    throw error;
+  });
 }
 
 export async function fetchOverview() {
-  return fetchJson('/api/stats/overview').catch(() => MOCK_DATA.overview);
+  return fetchOrDemo('/api/stats/overview', MOCK_DATA.overview);
 }
 
 export async function fetchTraces(params = {}) {
@@ -193,7 +212,7 @@ export async function fetchTraces(params = {}) {
   if (params.offset) query.append('offset', params.offset);
 
   const queryString = query.toString() ? `?${query.toString()}` : '';
-  return fetchJson(`/api/traces${queryString}`).catch(() => {
+  return fetchOrDemo(`/api/traces${queryString}`, () => {
     let filteredData = [...MOCK_DATA.traces.data];
     if (params.session_id) {
       filteredData = filteredData.filter(t => t.session_id.includes(params.session_id));
@@ -211,13 +230,34 @@ export async function fetchTraces(params = {}) {
 }
 
 export async function fetchTrace(traceId) {
-  return fetchJson(`/api/traces/${traceId}`).catch(() => {
-    return MOCK_DATA.traces.data.filter(s => s.trace_id === traceId);
-  });
+  return fetchOrDemo(`/api/traces/${encodeURIComponent(traceId)}`, () =>
+    MOCK_DATA.traces.data.filter(s => s.trace_id === traceId));
+}
+
+export async function fetchModels() {
+  return fetchOrDemo('/api/traces/models', () =>
+    [...new Set(MOCK_DATA.traces.data.map(s => s.model))].sort());
+}
+
+export async function fetchScores(traceId) {
+  return fetchOrDemo(`/api/traces/${encodeURIComponent(traceId)}/scores`, () =>
+    MOCK_DATA.scores.filter(s => s.trace_id === traceId));
+}
+
+export async function postScore(traceId, score) {
+  return fetchOrDemo(
+    `/api/traces/${encodeURIComponent(traceId)}/scores`,
+    () => {
+      const saved = { ...score, trace_id: traceId, id: MOCK_DATA.scores.length + 1 };
+      MOCK_DATA.scores.push(saved);
+      return saved;
+    },
+    { method: 'POST', body: JSON.stringify(score) },
+  );
 }
 
 export async function fetchSessions() {
-  return fetchJson('/api/traces/sessions').catch(() => {
+  return fetchOrDemo('/api/traces/sessions', () => {
     return [
       { session_id: 'user-recruiter', span_count: 3, total_cost: 0.00258 },
       { session_id: 'analytics-recruiter', span_count: 1, total_cost: 0.00015 },
@@ -232,7 +272,7 @@ export async function fetchCostSummary(params = {}) {
   if (params.to_dt) query.append('to_dt', params.to_dt);
   
   const queryString = query.toString() ? `?${query.toString()}` : '';
-  return fetchJson(`/api/cost/summary${queryString}`).catch(() => MOCK_DATA.costSummary);
+  return fetchOrDemo(`/api/cost/summary${queryString}`, MOCK_DATA.costSummary);
 }
 
 export async function fetchCostTimeseries(params = {}) {
@@ -242,7 +282,7 @@ export async function fetchCostTimeseries(params = {}) {
   if (params.interval) query.append('interval', params.interval);
   
   const queryString = query.toString() ? `?${query.toString()}` : '';
-  return fetchJson(`/api/cost/timeseries${queryString}`).catch(() => MOCK_DATA.costTimeseries);
+  return fetchOrDemo(`/api/cost/timeseries${queryString}`, MOCK_DATA.costTimeseries);
 }
 
 export async function fetchLatencyPercentiles(params = {}) {
@@ -251,7 +291,7 @@ export async function fetchLatencyPercentiles(params = {}) {
   if (params.hours) query.append('hours', params.hours);
   
   const queryString = query.toString() ? `?${query.toString()}` : '';
-  return fetchJson(`/api/latency/percentiles${queryString}`).catch(() => MOCK_DATA.latencyPercentiles);
+  return fetchOrDemo(`/api/latency/percentiles${queryString}`, MOCK_DATA.latencyPercentiles);
 }
 
 export async function fetchLatencyTimeseries(params = {}) {
@@ -260,7 +300,11 @@ export async function fetchLatencyTimeseries(params = {}) {
   if (params.hours) query.append('hours', params.hours);
   
   const queryString = query.toString() ? `?${query.toString()}` : '';
-  return fetchJson(`/api/latency/timeseries${queryString}`).catch(() => MOCK_DATA.latencyTimeseries);
+  return fetchOrDemo(`/api/latency/timeseries${queryString}`, MOCK_DATA.latencyTimeseries);
+}
+
+export async function fetchLatencyOverall() {
+  return fetchOrDemo('/api/latency/overall', MOCK_DATA.latencyOverall);
 }
 
 export async function fetchAlerts(params = {}) {
@@ -270,14 +314,14 @@ export async function fetchAlerts(params = {}) {
   if (params.limit) query.append('limit', params.limit);
   
   const queryString = query.toString() ? `?${query.toString()}` : '';
-  return fetchJson(`/api/alerts${queryString}`).catch(() => {
+  return fetchOrDemo(`/api/alerts${queryString}`, () => {
     return MOCK_DATA.alerts.filter(a => a.resolved === (params.resolved === 'true' || params.resolved === true));
   });
 }
 
 export async function resolveAlert(alertId) {
-  return fetchJson(`/api/alerts/${alertId}/resolve`, { method: 'POST' }).catch(() => {
+  return fetchOrDemo(`/api/alerts/${alertId}/resolve`, () => {
     MOCK_DATA.alerts = MOCK_DATA.alerts.map(a => a.id === alertId ? { ...a, resolved: true } : a);
     return { status: 'resolved' };
-  });
+  }, { method: 'POST' });
 }

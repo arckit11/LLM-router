@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import CostAlert
 from app.db.session import get_db
+from app.timeutil import iso
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -22,7 +23,7 @@ def _alert_to_dict(alert: CostAlert) -> dict:
         "session_id": alert.session_id,
         "model": alert.model,
         "message": alert.message,
-        "fired_at": alert.fired_at.isoformat() if alert.fired_at else None,
+        "fired_at": iso(alert.fired_at),
         "resolved": alert.resolved,
     }
 

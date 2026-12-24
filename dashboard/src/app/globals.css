@@ -629,7 +629,7 @@ input, select {
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  overflow-x: auto; /* wide tables scroll instead of losing columns */
   animation: slideUp 0.5s ease-out backwards;
 }
 
@@ -682,6 +682,18 @@ input, select {
 
 .data-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+/* Tables with free-text columns wrap instead of pushing the last columns away. */
+.data-table-wrap thead th,
+.data-table-wrap tbody td {
+  white-space: normal;
+  padding-left: var(--space-md);
+  padding-right: var(--space-md);
+}
+
+.data-table-wrap .btn {
+  white-space: nowrap;
 }
 
 /* ── Badges ────────────────────────────────── */
@@ -1195,4 +1207,189 @@ input, select {
   .sidebar.open {
     transform: translateX(0);
   }
+}
+
+/* ── Connection status banner ─────────────────────────────── */
+.status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 10px 16px;
+  border: 1px solid;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.status-demo {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.status-error {
+  color: var(--rose);
+  border-color: var(--rose);
+  background: rgba(244, 63, 94, 0.1);
+}
+
+.status-input {
+  width: 260px;
+  padding-left: 12px;
+}
+
+/* ── Trace timeline ───────────────────────────────────────── */
+.waterfall {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  overflow: hidden;
+}
+
+.waterfall-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 30%) 1fr 80px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-primary);
+}
+
+.waterfall-row:hover,
+.waterfall-row.selected {
+  background: var(--bg-elevated);
+}
+
+.waterfall-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.waterfall-track {
+  position: relative;
+  height: 10px;
+}
+
+.waterfall-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--cyan);
+}
+
+.waterfall-bar.group {
+  background: var(--violet);
+  opacity: 0.6;
+}
+
+.waterfall-bar.failed {
+  background: var(--rose);
+}
+
+.waterfall-time {
+  text-align: right;
+  color: var(--text-secondary);
+}
+
+.span-muted {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.span-detail {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  overflow: hidden;
+}
+
+.span-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.span-detail-stats {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.span-error {
+  margin-bottom: 16px;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--rose);
+  background: rgba(244, 63, 94, 0.1);
+  border-left: 3px solid var(--rose);
+  border-radius: 4px;
+}
+
+.span-tabs {
+  display: flex;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.span-tab {
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.span-tab.active {
+  color: var(--cyan);
+  border-bottom: 2px solid var(--cyan);
+}
+
+.span-content {
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e2e8f0;
+  background: #070a13;
+  border-radius: var(--radius-sm);
+}
+
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.feedback-title {
+  font-weight: 600;
+}
+
+.feedback-score {
+  padding: 2px 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.feedback-comment {
+  flex: 1;
+  min-width: 200px;
+  padding-left: 12px;
 }

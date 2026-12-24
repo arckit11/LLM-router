@@ -1,0 +1,6 @@
+# For the backend image, which builds from this directory.
+*
+!backend/requirements.txt
+!backend/app
+!sdk/llmobs
+**/__pycache__

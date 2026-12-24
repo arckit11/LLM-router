@@ -16,7 +16,8 @@ export default function OverviewPage() {
       setStats(data);
     } catch (err) {
       console.error('Failed to load overview:', err);
-      setStats({
+      // Keep the last good figures; the banner says they may be stale.
+      setStats((previous) => previous || {
         total_spans: 0,
         total_cost: 0,
         active_sessions: 0,
@@ -151,7 +152,7 @@ export default function OverviewPage() {
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-tertiary)' }}>{trace.trace_id.substring(0, 8)}</span>
                   </div>
                 </td>
-                <td>{trace.model}</td>
+                <td>{trace.model || '—'}</td>
                 <td>{trace.latency_ms} ms</td>
                 <td style={{ color: 'var(--emerald)', fontWeight: '500' }}>
                   ${Number(trace.cost_usd || 0).toFixed(5)}

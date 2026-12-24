@@ -38,6 +38,13 @@ class TraceEvent(BaseModel):
     """
 
     span_id: str = Field(..., description="Unique span identifier (short hex).")
+    parent_span_id: Optional[str] = Field(
+        default=None, description="Span this call was made from, if any."
+    )
+    kind: str = Field(
+        default="llm",
+        description="'llm' for a model call, 'span' for a step that groups others.",
+    )
     trace_id: str = Field(..., description="Trace identifier grouping related spans.")
     session_id: Optional[str] = Field(
         default=None, description="Optional session / thread identifier."
@@ -48,6 +55,9 @@ class TraceEvent(BaseModel):
     response: str = Field(default="", description="Raw model response text.")
     tokens_in: int = Field(default=0, ge=0, description="Input token count.")
     tokens_out: int = Field(default=0, ge=0, description="Output token count.")
+    cached_tokens: int = Field(
+        default=0, ge=0, description="Input tokens read from a prompt cache."
+    )
     cost_usd: float = Field(default=0.0, ge=0.0, description="Estimated cost (USD).")
     latency_ms: int = Field(default=0, ge=0, description="Latency in milliseconds.")
     error: Optional[str] = Field(
@@ -65,3 +75,16 @@ class TraceEvent(BaseModel):
         "json_encoders": {datetime: lambda v: v.isoformat()},
         "populate_by_name": True,
     }
+
+
+class ScoreEvent(BaseModel):
+    """A quality score or piece of feedback on a trace (or one of its spans)."""
+
+    type: str = "score"
+    score_id: str
+    trace_id: str
+    span_id: Optional[str] = None
+    name: str
+    value: float
+    comment: Optional[str] = None
+    timestamp: datetime = Field(default_factory=_utcnow)

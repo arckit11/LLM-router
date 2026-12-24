@@ -8,7 +8,7 @@ Lightweight, zero-config observability for LLM applications. Add one decorator a
 - **`trace` context manager** — groups related spans under a single trace ID
 - **Auto-detection** — extracts tokens, model, and response from OpenAI & Anthropic response objects
 - **Token-to-cost calculator** — covers GPT-4o, Claude 3.5, Gemini 2.0, Llama 3, Mixtral, and more
-- **Non-blocking writes** — fire-and-forget Redis Streams delivery on daemon threads
+- **Non-blocking writes** — a background thread delivers to Redis Streams, and queued traces are flushed when the process exits
 - **Silent failures** — observability never crashes your application
 
 ## Installation
@@ -98,7 +98,7 @@ asyncio.run(async_ask("Hello!"))
 
 ### 4. Configure Redis connection
 
-By default the SDK connects to `localhost:6379`. Override via environment variables:
+By default the SDK connects to `localhost:6389`, the port published by the platform's `docker-compose.yml` (set `LLMOBS_REDIS_PORT=6379` for a standard Redis). Override via environment variables:
 
 ```bash
 export LLMOBS_REDIS_HOST=redis.internal
@@ -125,7 +125,7 @@ print(f"${cost:.6f}")  # $0.002750
 
 ## API Reference
 
-### `@observe(name=None, *, session_id=None, tags=None)`
+### `@observe(name=None, *, session_id=None, tags=None, kind=None)`
 
 Decorator factory that instruments a function.
 
@@ -134,6 +134,7 @@ Decorator factory that instruments a function.
 | `name`      | `str \| None`   | Span name (defaults to function `__name__`)      |
 | `session_id`| `str \| None`   | Explicit session ID for this span                |
 | `tags`      | `dict \| None`  | Arbitrary metadata attached to the trace event   |
+| `kind`      | `str \| None`   | Force `llm` or `span`; worked out if omitted     |
 
 ### `trace(*, name="trace", session_id=None, trace_id=None)`
 
@@ -145,6 +146,14 @@ Context manager (sync & async) that groups child spans under one trace.
 | `session_id`| `str \| None`   | Session ID propagated to child spans             |
 | `trace_id`  | `str \| None`   | Explicit trace ID (auto-generated if omitted)    |
 
+### `wrap(client, *, tags=None)`
+
+Records `chat.completions.create`, `responses.create`, `embeddings.create`, `messages.create` and `messages.stream` on an OpenAI or Anthropic client, sync or async, streaming included. For streamed chat completions against api.openai.com the SDK asks for token usage itself; with other OpenAI-compatible servers pass `stream_options={"include_usage": True}` to get token counts. A client made with `with_options()` needs wrapping again.
+
+### `score(name, value, *, comment=None, trace_id=None, span_id=None)`
+
+Attaches a score or user feedback to a trace. `trace_id` defaults to the current one.
+
 ### `TraceEvent`
 
 Pydantic v2 model representing a single observed span.
@@ -152,6 +161,8 @@ Pydantic v2 model representing a single observed span.
 | Field        | Type              | Description                        |
 |-------------|-------------------|------------------------------------|
 | `span_id`   | `str`             | Unique span identifier             |
+| `parent_span_id` | `str \| None` | The call this one was made from   |
+| `kind`      | `str`             | `llm`, or `span` for a grouping step |
 | `trace_id`  | `str`             | Shared trace identifier            |
 | `session_id`| `str \| None`     | Optional session grouping          |
 | `name`      | `str`             | Span label                         |
@@ -170,7 +181,7 @@ Pydantic v2 model representing a single observed span.
 
 Estimate USD cost for an LLM call. Supports fuzzy model matching (e.g. `"gpt-4o-2024-08-06"` matches `"gpt-4o"`).
 
-**Supported models:** `gpt-4o`, `gpt-4o-mini`, `gpt-4-turbo`, `gpt-3.5-turbo`, `claude-3-5-sonnet`, `claude-3-haiku`, `claude-3-opus`, `gemini-1.5-pro`, `gemini-1.5-flash`, `gemini-2.0-flash`, `llama3`, `mixtral`
+Pass `cached_tokens` and `cache_write_tokens` for prompt-cache pricing. See `llmobs/cost.py` for the price table and its sources, and `register_price()` to add a model.
 
 ### `ObsClient`
 
@@ -199,7 +210,13 @@ client = ObsClient(
                     └──────────────┘    └─────────────────┘
 ```
 
-Events flow through a daemon thread to Redis Streams, ensuring your application is never blocked by observability overhead.
+Events flow through a background thread to Redis Streams, so your calls are never blocked by observability overhead. At exit the process waits up to 5 seconds (`LLMOBS_FLUSH_TIMEOUT`) for queued traces to be sent. Where a process is frozen or killed instead of exiting, such as a serverless handler, call `flush()` yourself:
+
+```python
+from llmobs import flush
+
+flush()
+```
 
 ## License
 

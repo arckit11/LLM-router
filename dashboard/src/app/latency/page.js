@@ -3,20 +3,23 @@
 import { useEffect, useState } from 'react';
 import MetricCard from '@/components/MetricCard';
 import { LatencyBarChart, TimeseriesLineChart } from '@/components/Charts';
-import { fetchLatencyPercentiles, fetchLatencyTimeseries } from '@/lib/api';
+import { fetchLatencyOverall, fetchLatencyPercentiles, fetchLatencyTimeseries } from '@/lib/api';
 
 export default function LatencyPage() {
   const [percentiles, setPercentiles] = useState([]);
   const [timeseries, setTimeseries] = useState([]);
+  const [overall, setOverall] = useState({ p50: 0, p95: 0, p99: 0 });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [pctRes, timeRes] = await Promise.all([
+        const [pctRes, timeRes, overallRes] = await Promise.all([
           fetchLatencyPercentiles(),
-          fetchLatencyTimeseries()
+          fetchLatencyTimeseries(),
+          fetchLatencyOverall()
         ]);
+        setOverall(overallRes);
         setPercentiles(pctRes);
         setTimeseries(timeRes);
       } catch (err) {
@@ -38,17 +41,16 @@ export default function LatencyPage() {
     );
   }
 
-  // Calculate generic aggregate percentiles for overview cards
-  const overallP50 = percentiles.length > 0 ? Math.round(percentiles.reduce((acc, c) => acc + c.p50, 0) / percentiles.length) : 0;
-  const overallP95 = percentiles.length > 0 ? Math.round(percentiles.reduce((acc, c) => acc + c.p95, 0) / percentiles.length) : 0;
-  const overallP99 = percentiles.length > 0 ? Math.round(percentiles.reduce((acc, c) => acc + c.p99, 0) / percentiles.length) : 0;
+  const overallP50 = Math.round(overall.p50);
+  const overallP95 = Math.round(overall.p95);
+  const overallP99 = Math.round(overall.p99);
 
   return (
     <div className="page-container">
       <header className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h1>Latency Metrics</h1>
-          <p>Analyse speed, response time percentiles and latency trends</p>
+          <p>Response time percentiles for the last 24 hours, and latency trends</p>
         </div>
         {percentiles.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 14px', background: 'rgba(139, 92, 246, 0.1)', border: '1px solid rgba(139, 92, 246, 0.3)', borderRadius: 'var(--radius-full)', color: 'var(--violet)', fontSize: '12px' }}>

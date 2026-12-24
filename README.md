@@ -96,25 +96,89 @@ with trace(session_id="user-42", name="product-search-flow"):
 
 ---
 
+## Capture Calls Automatically
+
+`@observe` sees your function's arguments and return value. Wrap the client to record what is actually sent to the model, system prompt included, with streaming:
+
+```python
+from llmobs import wrap
+
+client = wrap(openai.OpenAI())        # also AsyncOpenAI, Anthropic, AsyncAnthropic
+```
+
+Wrapped calls made inside `@observe` functions appear as their children on the trace timeline. Model cost is counted once, on the call itself.
+
+## Scores and Feedback
+
+```python
+from llmobs import score, trace
+
+with trace() as t:
+    answer(question)
+    score("groundedness", 0.9)
+
+score("user-feedback", 1, comment="solved it", trace_id=t.trace_id)   # later
+```
+
+The dashboard also has 👍 / 👎 buttons on each trace, and the API accepts `POST /api/traces/{trace_id}/scores`.
+
+## OpenTelemetry
+
+The backend is an OTLP/HTTP receiver (protobuf or JSON) and reads the GenAI `gen_ai.*` attributes, so apps in any language can send traces:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8000
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS=X-API-Key=your-key    # only if a key is set
+```
+
+## Alerts in Slack
+
+Set `LLMOBS_SLACK_WEBHOOK_URL` to an Incoming Webhook URL. Alerts about calls older than an hour (imported history) are not posted.
+
+## Security
+
+Out of the box every port is bound to `127.0.0.1`. Traces contain full prompts and replies, so before serving other machines set all of these in `.env`:
+
+| Setting | Protects |
+|---------|----------|
+| `LLMOBS_API_KEY` | The API and OTLP receiver. The dashboard asks for it and keeps it in the browser. |
+| `REDIS_PASSWORD` | Ingestion. SDK users set `LLMOBS_REDIS_PASSWORD` to the same value. |
+| `POSTGRES_PASSWORD` | The database. Applied only when its volume is first created. |
+| `LLMOBS_BIND` | Set to `0.0.0.0` to accept other machines. |
+| `LLMOBS_CORS_ORIGINS`, `NEXT_PUBLIC_API_URL` | The addresses browsers use for the dashboard and API. Rebuild after changing the latter. |
+
+Traffic is plain HTTP and plain Redis, so put it behind TLS or a private network.
+
+`LLMOBS_RETENTION_DAYS` deletes spans and scores older than that many days. The default, `0`, keeps everything.
+
+## Upgrading
+
+`docker compose up -d --build` updates an existing database in place. The backend image is now built from the repository root.
+
+---
+
 ## Architecture
 
 ```
 ┌─────────────────┐     ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│   Your App      │     │              │     │              │     │              │
-│                 │────▸│ Redis Stream  │────▸│   Backend    │────▸│  PostgreSQL  │
-│  @observe(...)  │     │              │     │  (consumer)  │     │              │
-└─────────────────┘     └──────────────┘     └──────────────┘     └──────────────┘
-                                                    │
-                                                    ▼
+│ Your App        │     │              │     │              │     │              │
+│ @observe / wrap │────▸│ Redis Stream │────▸│   Backend    │────▸│  PostgreSQL  │
+└─────────────────┘     └──────────────┘     │              │     └──────────────┘
+┌─────────────────┐            ▲             │              │
+│ OpenTelemetry   │────────────┼────────────▸│  /v1/traces  │
+└─────────────────┘            └─────────────│              │
+                                             └──────────────┘
+                                                    ▲
                                              ┌──────────────┐
                                              │  Dashboard   │
                                              │  (Next.js)   │
                                              └──────────────┘
 ```
 
-**SDK** → writes trace events to a **Redis Stream** (non-blocking, fire-and-forget)
-**Backend** → consumes the stream, stores in **PostgreSQL**, exposes REST API
-**Dashboard** → queries the API and renders charts, tables, trace explorer
+**SDK** → queues trace events and writes them to a **Redis Stream** from a background thread
+**Backend** → consumes the stream, stores in **PostgreSQL**, exposes the REST API and OTLP receiver
+**Dashboard** → queries the API and renders charts, tables and the trace timeline
 
 ---
 
@@ -190,23 +254,28 @@ python scripts/seed_data.py --count 10000
 | `GET /api/traces` | Paginated trace list with filters |
 | `GET /api/traces/{trace_id}` | All spans for a trace |
 | `GET /api/traces/sessions` | Unique sessions with stats |
+| `GET /api/traces/models` | Models that have been called |
+| `GET`, `POST /api/traces/{trace_id}/scores` | Read or add scores and feedback |
 | `GET /api/cost/summary` | Per-model cost breakdown |
 | `GET /api/cost/timeseries` | Hourly/daily cost trends |
 | `GET /api/latency/percentiles` | P50/P95/P99 per model |
+| `GET /api/latency/overall` | P50/P95/P99 across all models |
 | `GET /api/latency/timeseries` | Latency trends over time |
 | `GET /api/alerts` | Active and resolved alerts |
 | `POST /api/alerts/{id}/resolve` | Resolve an alert |
+| `POST /v1/traces` | OTLP/HTTP trace receiver |
 
 ---
 
 ## Supported Models
 
-| Provider | Models | Pricing |
-|----------|--------|---------|
-| OpenAI | gpt-4o, gpt-4o-mini, gpt-4-turbo, gpt-3.5-turbo | ✅ |
-| Anthropic | claude-3.5-sonnet, claude-3-haiku, claude-3-opus | ✅ |
-| Google | gemini-1.5-pro, gemini-1.5-flash, gemini-2.0-flash | ✅ |
-| Open Source | llama3, mixtral | Free ($0) |
+[`sdk/llmobs/cost.py`](sdk/llmobs/cost.py) holds list prices for current Claude, GPT and Gemini models, read from the providers' pricing pages on 2026-12-25, including cached-input and long-prompt rates. Older models and the open-weight estimates keep their earlier, unverified values. A model that isn't listed is recorded at $0 with a warning. Add or override one:
+
+```python
+from llmobs import register_price
+
+register_price("my-model", input_per_million=1.0, output_per_million=4.0)
+```
 
 ---
 
@@ -215,9 +284,10 @@ python scripts/seed_data.py --count 10000
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `LLMOBS_REDIS_HOST` | `localhost` | Redis host for the SDK |
-| `LLMOBS_REDIS_PORT` | `6379` | Redis port |
+| `LLMOBS_REDIS_PORT` | `6389` | Redis port (matches `docker-compose.yml`; set `6379` for a standard Redis) |
 | `DATABASE_URL` | `postgresql+asyncpg://...` | PostgreSQL connection string |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend API URL for dashboard |
+| `NEXT_PUBLIC_API_URL` | unset | Backend URL, built into the dashboard. Unset (as on a preview deploy), it tries localhost and shows labelled demo data if nothing answers; Docker sets it, so real failures show as failures. |
+See [.env.example](.env.example) for the security, retention and alert settings.
 
 ---
 

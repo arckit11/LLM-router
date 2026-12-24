@@ -61,17 +61,15 @@ python examples/mock_demo.py
 
 ### 5. Develop
 
+#### Tests
+```bash
+pip install -e "sdk[dev]" -r backend/requirements.txt httpx anthropic
+pytest sdk/tests backend/tests     # no running services needed
+```
+
 #### Backend
 ```bash
-cd backend
-
-# Install dev dependencies
-pip install -e ".[dev]"
-
-# Run tests (when available)
-pytest
-
-# Watch logs
+docker compose up -d --build backend
 docker compose logs -f backend
 ```
 

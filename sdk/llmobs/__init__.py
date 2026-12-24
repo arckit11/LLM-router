@@ -17,10 +17,13 @@ Quick start::
 
 from __future__ import annotations
 
-from llmobs.context import trace
-from llmobs.cost import calculate_cost
-from llmobs.decorator import observe
+from llmobs.context import get_current_trace_id, trace
+from llmobs.cost import calculate_cost, register_price
+from llmobs.decorator import DEFAULT_TAGS, observe
+from llmobs.instrument import wrap
+from llmobs.queue import flush
 from llmobs.schema import TraceEvent
+from llmobs.scores import score
 
 __version__ = "0.1.0"
 
@@ -28,8 +31,13 @@ __all__ = [
     "ObsClient",
     "TraceEvent",
     "calculate_cost",
+    "flush",
+    "get_current_trace_id",
     "observe",
+    "register_price",
+    "score",
     "trace",
+    "wrap",
 ]
 
 
@@ -80,6 +88,9 @@ class ObsClient:
             os.environ["LLMOBS_REDIS_PASSWORD"] = redis_password
 
         self.default_tags = default_tags or {}
+        if default_tags is not None:
+            DEFAULT_TAGS.clear()
+            DEFAULT_TAGS.update(default_tags)
 
     def __repr__(self) -> str:
         return f"ObsClient(default_tags={self.default_tags!r})"

@@ -1,7 +1,8 @@
 """Trace context management for the LLM observability SDK.
 
 Provides lightweight context propagation so that multiple observed calls
-within the same logical operation share a single ``trace_id``.
+within the same logical operation share a single ``trace_id`` and know which
+call they were made from.
 
 Usage::
 
@@ -15,8 +16,9 @@ Usage::
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from typing import Optional
+from typing import Iterator, Optional, Set, Tuple
 
 
 # ---------------------------------------------------------------------------
@@ -29,6 +31,57 @@ _current_trace_id: ContextVar[Optional[str]] = ContextVar(
 _current_session_id: ContextVar[Optional[str]] = ContextVar(
     "llmobs_session_id", default=None
 )
+_current_span: ContextVar[Optional["Span"]] = ContextVar(
+    "llmobs_span", default=None
+)
+
+
+class Span:
+    """One call in progress: its identity and what happened beneath it."""
+
+    def __init__(
+        self,
+        trace_id: str,
+        session_id: Optional[str],
+        parent: Optional["Span"],
+    ) -> None:
+        self.span_id = new_span_id()
+        self.trace_id = trace_id
+        self.session_id = session_id
+        self.parent = parent
+        self.has_children = False
+        # (model, tokens_in, tokens_out) already billed by calls inside this one
+        self.child_usage: Set[Tuple[str, int, int]] = set()
+
+    @property
+    def parent_id(self) -> Optional[str]:
+        return self.parent.span_id if self.parent else None
+
+    @contextmanager
+    def activate(self) -> Iterator["Span"]:
+        """Make this the current span, so calls made inside become children."""
+        tokens = (
+            (_current_trace_id, _current_trace_id.set(self.trace_id)),
+            (_current_session_id, _current_session_id.set(self.session_id)),
+            (_current_span, _current_span.set(self)),
+        )
+        try:
+            yield self
+        finally:
+            for variable, token in reversed(tokens):
+                variable.reset(token)
+
+
+def start_span(session_id: Optional[str] = None) -> Span:
+    """Create a child of the current span (or a root), without activating it."""
+    parent = _current_span.get()
+    if parent is not None:
+        parent.has_children = True
+    return Span(
+        trace_id=get_current_trace_id(),
+        session_id=session_id or _current_session_id.get(),
+        parent=parent,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -37,27 +90,27 @@ _current_session_id: ContextVar[Optional[str]] = ContextVar(
 
 
 def new_span_id() -> str:
-    """Generate a short, unique span identifier (first 8 hex chars of a UUID4)."""
-    return uuid.uuid4().hex[:8]
+    """Generate a unique span identifier (16 hex chars, as OpenTelemetry uses)."""
+    return uuid.uuid4().hex[:16]
 
 
 def get_current_trace_id() -> str:
-    """Return the current trace ID, creating one if none is set.
+    """Return the current trace ID.
 
-    If called outside a :class:`trace` context manager the function will
-    auto-generate a new trace ID so that standalone ``@observe`` calls still
-    produce valid events.
+    Outside a :class:`trace` block or an observed call there is no current
+    trace, and each use gets a fresh ID, so unrelated calls are never grouped.
     """
-    tid = _current_trace_id.get()
-    if tid is None:
-        tid = uuid.uuid4().hex
-        _current_trace_id.set(tid)
-    return tid
+    return _current_trace_id.get() or uuid.uuid4().hex
 
 
 def get_current_session_id() -> Optional[str]:
     """Return the current session ID, or ``None`` if unset."""
     return _current_session_id.get()
+
+
+def active_trace_id() -> Optional[str]:
+    """Return the trace ID in effect, or ``None`` outside any trace."""
+    return _current_trace_id.get()
 
 
 # ---------------------------------------------------------------------------
@@ -93,22 +146,26 @@ class trace:
         self.name = name
         self.trace_id = trace_id or uuid.uuid4().hex
         self.session_id = session_id
-        self._trace_token: Optional[Token[Optional[str]]] = None
-        self._session_token: Optional[Token[Optional[str]]] = None
+        self._tokens: list[Tuple[ContextVar, Token]] = []
 
     # Sync context manager ------------------------------------------------
 
     def __enter__(self) -> "trace":
-        self._trace_token = _current_trace_id.set(self.trace_id)
+        self._tokens = [
+            (_current_trace_id, _current_trace_id.set(self.trace_id)),
+            # Spans in a new trace are roots, even inside an observed call.
+            (_current_span, _current_span.set(None)),
+        ]
         if self.session_id is not None:
-            self._session_token = _current_session_id.set(self.session_id)
+            self._tokens.append(
+                (_current_session_id, _current_session_id.set(self.session_id))
+            )
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:  # noqa: ANN001
-        if self._trace_token is not None:
-            _current_trace_id.reset(self._trace_token)
-        if self._session_token is not None:
-            _current_session_id.reset(self._session_token)
+        for variable, token in reversed(self._tokens):
+            variable.reset(token)
+        self._tokens = []
 
     # Async context manager ------------------------------------------------
 

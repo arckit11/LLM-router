@@ -30,7 +30,12 @@ class TraceSpan(Base):
     __tablename__ = "trace_spans"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    span_id: Mapped[str] = mapped_column(String(8), index=True, nullable=False)
+    span_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    parent_span_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # "llm" for a model call; "span" for a step that only groups others.
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="llm", server_default="llm"
+    )
     trace_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     session_id: Mapped[str | None] = mapped_column(String(100), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -68,3 +73,21 @@ class CostAlert(Base):
         DateTime, server_default=func.now()
     )
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Score(Base):
+    """A quality score or piece of user feedback on a trace."""
+
+    __tablename__ = "scores"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Set by the producer, so a redelivered message is not stored twice.
+    score_id: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    trace_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    span_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), index=True
+    )

@@ -1,13 +1,17 @@
+# Ports are published on localhost only. To serve other machines set LLMOBS_BIND
+# (e.g. 0.0.0.0) *and* set LLMOBS_API_KEY, REDIS_PASSWORD and POSTGRES_PASSWORD
+# in .env. See "Security" in README.md.
 services:
   postgres:
     image: postgres:16-alpine
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # Only applied when the data volume is first created.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: llmobs
     ports:
-      - "5439:5432"
+      - "${LLMOBS_BIND:-127.0.0.1}:5439:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,26 +24,43 @@ services:
     image: redis:7-alpine
     restart: always
     ports:
-      - "6389:6379"
-    command: redis-server --appendonly yes
+      - "${LLMOBS_BIND:-127.0.0.1}:6389:6379"
+    # An empty --requirepass means no password.
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli $${REDIS_PASSWORD:+-a \"$$REDIS_PASSWORD\"} ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 5
 
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     restart: always
     ports:
-      - "8000:8000"
+      - "${LLMOBS_BIND:-127.0.0.1}:8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/llmobs
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/llmobs
       REDIS_URL: redis://redis:6379/0
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      LLMOBS_API_KEY: ${LLMOBS_API_KEY:-}
+      LLMOBS_CORS_ORIGINS: ${LLMOBS_CORS_ORIGINS:-}
+      LLMOBS_RETENTION_DAYS: ${LLMOBS_RETENTION_DAYS:-0}
+      LLMOBS_ALERT_SESSION_COST_USD: ${LLMOBS_ALERT_SESSION_COST_USD:-}
+      LLMOBS_ALERT_ERROR_RATE: ${LLMOBS_ALERT_ERROR_RATE:-}
+      LLMOBS_ALERT_LATENCY_MS: ${LLMOBS_ALERT_LATENCY_MS:-}
+      LLMOBS_ALERT_MIN_CALLS: ${LLMOBS_ALERT_MIN_CALLS:-}
+      LLMOBS_SLACK_WEBHOOK_URL: ${LLMOBS_SLACK_WEBHOOK_URL:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,14 +68,17 @@ services:
         condition: service_healthy
 
   dashboard:
-    build: ./dashboard
+    build:
+      context: ./dashboard
+      args:
+        # Built into the page: the address the *browser* uses for the API.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     restart: always
     ports:
-      - "3000:3000"
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+      - "${LLMOBS_BIND:-127.0.0.1}:3000:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   pgdata:

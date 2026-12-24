@@ -20,23 +20,31 @@ Usage:
 
 import argparse
 import json
+import os
 import random
+import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import redis
+
+# Price the synthetic calls with the SDK's own table.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
+from llmobs.cost import calculate_cost  # noqa: E402
 
 # ── Configuration ────────────────────────────────────────────────────
 
 MODELS = [
-    {"name": "gpt-4o",           "latency_range": (800, 4000),   "cost_in": 0.005,    "cost_out": 0.015},
-    {"name": "gpt-4o-mini",      "latency_range": (200, 1200),   "cost_in": 0.000150, "cost_out": 0.000600},
-    {"name": "gpt-4-turbo",      "latency_range": (1000, 5000),  "cost_in": 0.010,    "cost_out": 0.030},
-    {"name": "claude-3-5-sonnet","latency_range": (600, 3500),   "cost_in": 0.003,    "cost_out": 0.015},
-    {"name": "claude-3-haiku",   "latency_range": (150, 800),    "cost_in": 0.00025,  "cost_out": 0.00125},
-    {"name": "gemini-1.5-flash", "latency_range": (100, 600),    "cost_in": 0.000075, "cost_out": 0.000300},
-    {"name": "gemini-1.5-pro",   "latency_range": (500, 3000),   "cost_in": 0.00125,  "cost_out": 0.005},
+    {"name": "gpt-6.2-sol",      "latency_range": (800, 4000)},
+    {"name": "gpt-6-luna",       "latency_range": (200, 1200)},
+    {"name": "gpt-4o-mini",      "latency_range": (200, 1200)},
+    {"name": "claude-opus-5-6",  "latency_range": (1000, 5000)},
+    {"name": "claude-sonnet-5-6", "latency_range": (600, 3500)},
+    {"name": "claude-haiku-4-5", "latency_range": (150, 800)},
+    {"name": "gemini-3.8-flash", "latency_range": (100, 600)},
+    {"name": "gemini-2.5-pro",   "latency_range": (500, 3000)},
 ]
 
 SPAN_NAMES = [
@@ -100,7 +108,7 @@ ERROR_MESSAGES = [
 ]
 
 
-def generate_span(trace_id: str, session_id: str, base_time: datetime) -> dict:
+def generate_span(trace_id: str, session_id: str, started: datetime) -> dict:
     """Generate a single realistic trace span."""
     model_info = random.choice(MODELS)
     model = model_info["name"]
@@ -113,19 +121,15 @@ def generate_span(trace_id: str, session_id: str, base_time: datetime) -> dict:
     tokens_in = random.randint(50, 4000)
     tokens_out = random.randint(20, 2000)
 
-    cost_usd = (tokens_in / 1000 * model_info["cost_in"]) + \
-               (tokens_out / 1000 * model_info["cost_out"])
+    cost_usd = calculate_cost(model, tokens_in, tokens_out)
 
     error = random.choice(ERROR_MESSAGES)
 
-    # Offset timestamp randomly within the last 7 days
-    offset = timedelta(
-        seconds=random.randint(0, int((datetime.now(timezone.utc) - base_time).total_seconds()))
-    )
-    timestamp = base_time + offset
+    # Events are stamped when the call finishes.
+    timestamp = started + timedelta(milliseconds=latency_ms)
 
     return {
-        "span_id": str(uuid.uuid4())[:8],
+        "span_id": uuid.uuid4().hex[:16],
         "trace_id": trace_id,
         "session_id": session_id,
         "name": random.choice(SPAN_NAMES),
@@ -148,12 +152,22 @@ def generate_trace(base_time: datetime) -> list[dict]:
     session_id = random.choice(SESSION_IDS)
     num_spans = random.choices([1, 2, 3, 4, 5], weights=[30, 30, 25, 10, 5])[0]
 
-    return [generate_span(trace_id, session_id, base_time) for _ in range(num_spans)]
+    # One start time within the period; the spans then run one after another.
+    window = int((datetime.now(timezone.utc) - base_time).total_seconds())
+    clock = base_time + timedelta(seconds=random.randint(0, max(window - 60, 0)))
+    spans = []
+    for _ in range(num_spans):
+        spans.append(generate_span(trace_id, session_id, clock))
+        clock = datetime.fromisoformat(spans[-1]["timestamp"])
+    return spans
 
 
-def seed_via_redis(count: int, host: str = "localhost", port: int = 6379):
+def seed_via_redis(count: int, host: str = "localhost", port: int = 6389):
     """Push synthetic spans to Redis Stream."""
-    r = redis.Redis(host=host, port=port, decode_responses=True)
+    r = redis.Redis(
+        host=host, port=port, decode_responses=True,
+        password=os.getenv("LLMOBS_REDIS_PASSWORD") or None,
+    )
 
     # Test connection
     try:
@@ -198,7 +212,7 @@ def main():
     parser = argparse.ArgumentParser(description="Seed the LLM Observability Platform with synthetic data")
     parser.add_argument("--count", type=int, default=2000, help="Number of traces to generate (default: 2000)")
     parser.add_argument("--host", type=str, default="localhost", help="Redis host (default: localhost)")
-    parser.add_argument("--port", type=int, default=6379, help="Redis port (default: 6379)")
+    parser.add_argument("--port", type=int, default=6389, help="Redis port (default: 6389)")
     args = parser.parse_args()
 
     seed_via_redis(args.count, args.host, args.port)

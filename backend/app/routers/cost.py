@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import TraceSpan
 from app.db.session import get_db
+from app.timeutil import iso, to_naive_utc
 
 router = APIRouter(prefix="/cost", tags=["cost"])
 
@@ -26,12 +27,12 @@ async def cost_summary(
         func.count(TraceSpan.id).label("call_count"),
         func.avg(TraceSpan.cost_usd).label("avg_cost_per_call"),
         func.sum(TraceSpan.tokens_in + TraceSpan.tokens_out).label("total_tokens"),
-    )
+    ).where(TraceSpan.kind == "llm")
 
     if from_dt:
-        stmt = stmt.where(TraceSpan.created_at >= from_dt)
+        stmt = stmt.where(TraceSpan.created_at >= to_naive_utc(from_dt))
     if to_dt:
-        stmt = stmt.where(TraceSpan.created_at <= to_dt)
+        stmt = stmt.where(TraceSpan.created_at <= to_naive_utc(to_dt))
 
     stmt = stmt.group_by(TraceSpan.model).order_by(func.sum(TraceSpan.cost_usd).desc())
 
@@ -55,7 +56,7 @@ async def cost_timeseries(
     db: AsyncSession = Depends(get_db),
     from_dt: Optional[datetime] = Query(None),
     to_dt: Optional[datetime] = Query(None),
-    interval: str = Query("hour", regex="^(hour|day)$"),
+    interval: str = Query("hour", pattern="^(hour|day)$"),
 ):
     """Hourly or daily cost aggregation using PostgreSQL date_trunc."""
     trunc_expr = func.date_trunc(interval, TraceSpan.created_at)
@@ -65,12 +66,12 @@ async def cost_timeseries(
         func.sum(TraceSpan.cost_usd).label("total_cost"),
         func.count(TraceSpan.id).label("call_count"),
         func.sum(TraceSpan.tokens_in + TraceSpan.tokens_out).label("total_tokens"),
-    )
+    ).where(TraceSpan.kind == "llm")
 
     if from_dt:
-        stmt = stmt.where(TraceSpan.created_at >= from_dt)
+        stmt = stmt.where(TraceSpan.created_at >= to_naive_utc(from_dt))
     if to_dt:
-        stmt = stmt.where(TraceSpan.created_at <= to_dt)
+        stmt = stmt.where(TraceSpan.created_at <= to_naive_utc(to_dt))
 
     stmt = stmt.group_by(text("1")).order_by(text("1"))
 
@@ -79,7 +80,7 @@ async def cost_timeseries(
 
     return [
         {
-            "hour": row.bucket.isoformat() if row.bucket else None,
+            "hour": iso(row.bucket),
             "cost_usd": float(row.total_cost or 0),
             "call_count": row.call_count,
             "total_tokens": int(row.total_tokens or 0),

@@ -28,14 +28,13 @@ from llmobs import observe, trace
 # ── Configuration ────────────────────────────────────────────────────
 
 MODELS = [
-    ("gpt-4o", 5.00, 15.00),           # model, input_price/1M, output_price/1M
-    ("gpt-4o-mini", 0.15, 0.60),
-    ("gpt-4-turbo", 10.00, 30.00),
-    ("claude-3-5-sonnet", 3.00, 15.00),
-    ("claude-3-haiku", 0.25, 1.25),
-    ("gemini-1.5-pro", 3.50, 10.50),
-    ("gemini-1.5-flash", 0.075, 0.30),
-    ("gemini-2.0-flash", 0.10, 0.40),
+    "gpt-6.2-sol",
+    "gpt-6-luna",
+    "gpt-4o-mini",
+    "claude-sonnet-5-6",
+    "claude-haiku-4-5",
+    "gemini-3.8-flash",
+    "gemini-2.5-pro",
 ]
 
 SESSIONS = [
@@ -292,7 +291,7 @@ def run_one():
         if roll < 0.15:
             # ── Slow scenario ──
             agent = random.choice(AGENTS)
-            model = random.choice(MODELS)[0]
+            model = random.choice(MODELS)
             print(f"  🐢 Slow call: {agent['name']} via {model} (5-7s)...")
             make_slow_call(agent, model)
             return "slow", session, pipeline
@@ -300,7 +299,7 @@ def run_one():
         # ── Normal multi-step pipeline ──
         for step in range(num_steps):
             agent = random.choice(AGENTS)
-            model = random.choice(MODELS)[0]
+            model = random.choice(MODELS)
             icon = ICONS.get(agent["name"], "⚙️")
             result, prompt, response = make_call(agent, model)
             resp_preview = response[:60].replace("\n", " ")
@@ -321,7 +320,7 @@ def main():
     print("╔══════════════════════════════════════════════════════════════╗")
     print("║       LLM Observability Platform — Live Demo               ║")
     print("╠══════════════════════════════════════════════════════════════╣")
-    print(f"║  Redis   : {os.getenv('LLMOBS_REDIS_HOST', 'localhost')}:{os.getenv('LLMOBS_REDIS_PORT', '6379'):6s}                              ║")
+    print(f"║  Redis   : {os.getenv('LLMOBS_REDIS_HOST', 'localhost')}:{os.getenv('LLMOBS_REDIS_PORT', '6389'):6s}                              ║")
     print(f"║  Speed   : ~{delay}s between calls                            ║")
     print("║  Dashboard: http://localhost:3000                           ║")
     print("║                                                            ║")

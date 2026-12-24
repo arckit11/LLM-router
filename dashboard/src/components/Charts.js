@@ -57,7 +57,7 @@ export function CostBarChart({ data }) {
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+      <BarChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
         <XAxis 
           dataKey="name" 
@@ -93,10 +93,16 @@ export function TimeseriesLineChart({ data, dataKey = 'cost_usd', color = '#8b5c
     return val;
   };
 
-  const chartData = data.map((d) => ({
-    time: d.hour ? new Date(d.hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 
-          d.timestamp ? new Date(d.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 
-          'N/A',
+  // Over more than a day, clock times alone repeat, so show the date too.
+  const times = data.map((d) => new Date(d.hour || d.timestamp));
+  const multiDay = times.length > 1 && Math.max(...times) - Math.min(...times) > 24 * 3600 * 1000;
+  const formatTime = (date) =>
+    multiDay
+      ? date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit' })
+      : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const chartData = data.map((d, index) => ({
+    time: formatTime(times[index]),
     value: d[dataKey] || 0.0,
   }));
 
@@ -104,7 +110,7 @@ export function TimeseriesLineChart({ data, dataKey = 'cost_usd', color = '#8b5c
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+      <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="5%" stopColor={color} stopOpacity={0.4} />
@@ -185,7 +191,7 @@ export function LatencyBarChart({ data }) {
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <BarChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+      <BarChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
         <XAxis 
           dataKey="name" 
@@ -198,6 +204,7 @@ export function LatencyBarChart({ data }) {
           fontSize={11} 
           tickLine={false} 
           axisLine={false}
+          width={68}
           tickFormatter={(val) => `${val}ms`}
         />
         <Tooltip content={<CustomTooltip formatter={(val) => `${val} ms`} />} cursor={{ fill: 'rgba(255,255,255,0.02)' }} />

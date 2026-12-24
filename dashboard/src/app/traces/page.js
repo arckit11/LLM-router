@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import TraceViewer from '@/components/TraceViewer';
-import { fetchTraces } from '@/lib/api';
+import { fetchModels, fetchTraces } from '@/lib/api';
 
 export default function TracesPage() {
   const [groupedTraces, setGroupedTraces] = useState({});
   const [loading, setLoading] = useState(true);
   const [sessionIdFilter, setSessionIdFilter] = useState('');
   const [modelFilter, setModelFilter] = useState('');
+  const [models, setModels] = useState([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const LIMIT = 100;
@@ -48,6 +49,10 @@ export default function TracesPage() {
     loadData(0);
   }, [sessionIdFilter, modelFilter]);
 
+  useEffect(() => {
+    fetchModels().then(setModels).catch(() => setModels([]));
+  }, []);
+
   const traceEntries = Object.entries(groupedTraces);
 
   return (
@@ -86,12 +91,9 @@ export default function TracesPage() {
           style={{ width: '220px', paddingLeft: '16px', appearance: 'none', background: 'var(--bg-primary) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%2364748b\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpolyline points=\'6 9 12 15 18 9\'/%3E%3C/svg%3E") no-repeat right 16px center', backgroundSize: '16px' }}
         >
           <option value="">All Models</option>
-          <option value="gpt-4o">GPT-4o</option>
-          <option value="gpt-4o-mini">GPT-4o Mini</option>
-          <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-          <option value="claude-3-haiku">Claude Haiku</option>
-          <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-          <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+          {models.map((model) => (
+            <option key={model} value={model}>{model}</option>
+          ))}
         </select>
 
         <button onClick={() => loadData(0)} className="btn btn-primary" style={{ padding: '8px 20px', height: '40px' }}>
